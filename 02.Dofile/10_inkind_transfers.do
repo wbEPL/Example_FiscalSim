@@ -1,3 +1,14 @@
+/*===========================================================================
+Project:            WestBank FiscalSim
+Author:             Madi Mangan and colleagues
+Program Name:       10. inkind_transfers.do
+---------------------------------------------------------------------------
+Creation:           September 2026
+Modification Date:  September 2026
+Comments:           This module models inkind transfers in education and health in our standing fiscal microsimulation model. 
+					- For both education and health, a user approach is adopted. 
+===========================================================================*/
+
 * Calculating inkind benefits for policy year
 import excel using "$xls_tool", sheet(inkind)  first clear 
 	destring _all, replace
@@ -6,51 +17,85 @@ import excel using "$xls_tool", sheet(inkind)  first clear
 		global `var' = `var'[1]
 	}
 
-use "${data_presim}/${CCC}_FiscalSim_exp_data_SY.dta", clear
-decode exp_type, generate(exp_name)
+use "${data_presim}/${CCC}_FiscalSim_dem_inc_data.dta", clear
+*decode exp_type, generate(exp_name)								// Madi : Is this code really needed? 
 
-keep if exp_type == 81 | exp_type == 82 // expenditures for education
 
-keep hh_id exp_type exp_net_SY
-reshape wide exp_net_SY, i(hh_id) j(exp_type)
-merge 1:m hh_id using "${data_presim}/${CCC}_FiscalSim_dem_inc_data.dta", nogen assert(match using) keepusing(p_id ind_weight study med_ins hospital_days)
-mvencode   exp_net_SY*  , mv(0) override 
+************************************************************************************/
+noi dis as result " create weights and expenditure mappings   and estimate benefits to public education"
+************************************************************************************	
 
-*education status 
-gen stud_prim = (study == 1)
-gen stud_sec = (study == 2)
-gen stud_post_sec = (study == 3) & exp_net_SY81 == 0 // we do not have question for paid eductions, so we have to rely on the expenditure info. 
-gen stud_tert = inrange(study,4,5) & exp_net_SY82 == 0 // we assume that if hh has education exapnditure, than noone in the hh is on budget funding
+	local levels prep basc seco tert
 
-foreach type in prim sec post_sec tert {
-	
-	su stud_`type' [aw = ind_weight]
-	global stud_tot_`type' = r(sum)
-	
-	gen double educ_`type' = stud_`type' / ${stud_tot_`type'} * ${educ_exp_`type'} * ${scale_factor}
-}
+	foreach l of local levels {
+		quietly sum ind_weight 	if edu_`l'_ri==1 & school_publ==1
+		local users_`l' = r(sum)
 
-* HEALTH (combined approach)
-gen med_out = med_ins == 1 // indicator of having insurance
-gen med_in = hospital_days if (med_ins == 1 ) // number of days in hospital
+	}
 
-foreach type in in out {
-	
-	su med_`type' [aw = ind_weight]
-	global med_tot_`type' = r(sum)
-	
-	gen double health_`type' = med_`type' / ${med_tot_`type'} * ${health_exp_`type'} * ${scale_factor}
-}
+	local exp_prep  = $educ_exp_pre
+	local exp_basc  = $educ_exp_prim
+	local exp_seco  = $educ_exp_sec
+	local exp_tert  = $educ_exp_tert + $educ_exp_post_sec
 
-label variable health_in "In-hospital in-kind medical benefits"
-label variable health_out "Out-hospital in-kind medical benefits"
 
-label variable educ_prim "Primary in-kind education benefits"
-label variable educ_sec "Secondary in-kind education benefits"
-label variable educ_tert "Tertiary in-kind education benefits"
+	foreach l of local levels {
+		local unitcost = `exp_`l'' / `users_`l''
+		gen educ_`l' =	${scale_factor}*`unitcost' * (edu_`l'_ri==1 & school_publ==1)
+	}
 
-keep hh_id p_id ${health} ${education} 
+	egen inkind_educ = rowtotal(educ_*)
+	**** Checks 
+
+	sum inkind_educ [aw=hh_weight]
+	display r(sum)
+
+	display $educ_exp_prim +  $educ_exp_sec + $educ_exp_post_sec + $educ_exp_tert
+
+************************************************************************************/
+noi dis as result " create health care inkind using a combined insurance approach"
+************************************************************************************	
+ 
+
+		gen med_out = med_ins == 1 // indicator of having insurance
+		gen med_in = hospital_days if (med_ins == 1 ) // number of days in hospital
+		
+		global health_exp_in = $health_exp_in + $health_exp_out 
+
+		foreach type in in out {
+			
+			su med_`type' [aw = ind_weight]
+			global med_tot_`type' = r(sum)
+			
+			gen double health_`type' = med_`type' / ${med_tot_`type'} * ${health_exp_`type'} * ${scale_factor}
+		}
+
+
+
+		label variable health_in "In-hospital in-kind medical benefits"
+		label variable health_out "Out-hospital in-kind medical benefits"
+		
+		label variable educ_prep "Primary in-kind education benefits"
+		label variable educ_basc "Primary in-kind education benefits"
+		label variable educ_seco "Secondary in-kind education benefits"
+		label variable educ_tert "Tertiary in-kind education benefits"
+
+
+	tempfile Transfers_InKind
+	save `Transfers_InKind'
+
+
+keep hh_id p_id ${health} ${education} hh_size
+
 mvencode ${health} ${education}  , mv(0) override 
 
 isid hh_id p_id
 save "${data_int}/${CCC}_FiscalSim_inkind_transefrs_data.dta", replace
+
+collapse (mean) hh_size (sum) ${health} ${education}, by(hh_id)
+
+	foreach var in $health $education {
+		*replace `var' = `var'/hh_size
+	}
+
+save "${data_int}/${CCC}_FiscalSim_inkind_transefrs_data_hh.dta", replace

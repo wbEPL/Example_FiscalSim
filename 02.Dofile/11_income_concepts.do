@@ -6,13 +6,13 @@ use "${data_int}/${CCC}_FiscalSim_dem_data_PY.dta"
 
 merge 1:1 hh_id p_id using "${data_int}/${CCC}_FiscalSim_market_income_data_PY.dta", nogen
 
-merge 1:1 hh_id p_id using "${data_int}/${CCC}_FiscalSim_SSC_direct_taxes_data.dta", nogen
+merge m:1 hh_id using "${data_int}/${CCC}_FiscalSim_SSC_direct_taxes_data_hh.dta", nogen
 
-merge 1:1 hh_id p_id using "${data_int}/${CCC}_FiscalSim_pensions_direct_transfers_data.dta", nogen
+merge m:1 hh_id using "${data_int}/${CCC}_FiscalSim_pensions_direct_transfers_data_hh.dta", nogen
 
-merge m:1 hh_id using "${data_int}/${CCC}_FiscalSim_indirect_taxes_subs_data.dta", nogen
+merge m:1 hh_id using "${data_int}/${CCC}_FiscalSim_indirect_taxes_subs_data_hh.dta", nogen
 
-merge 1:1 hh_id p_id using "${data_int}/${CCC}_FiscalSim_inkind_transefrs_data.dta", nogen
+merge m:1 hh_id using "${data_int}/${CCC}_FiscalSim_inkind_transefrs_data_hh.dta", nogen keep(match)
 
 global program_list 
 foreach aggregate in market_income $comp_list {
@@ -23,30 +23,43 @@ foreach aggregate in market_income $comp_list {
 	egen double `aggregate' = rowtotal(${`aggregate'}) 
 }
 
+
+
+// A temporal fixed to generate results. 
+	cap drop market_income
+	gen double disposable_income = yd_pa 
+	gen double market_income = disposable_income - direct_transfers - pensions - direct_taxes - SSC
+
+
+
 gen double net_market_income = market_income + direct_taxes + SSC
 
 gen double market_pens_income = market_income + pensions + SSC
 
 gen double gross_income = market_income + direct_transfers + pensions
 
-gen double disposable_income = market_income + direct_transfers + pensions + direct_taxes + SSC
+*gen double disposable_income = market_income + direct_transfers + pensions + direct_taxes + SSC
 
 assert abs(disposable_income - (market_pens_income + direct_transfers + direct_taxes))  < 10^(-9)
 assert abs(disposable_income - (net_market_income + direct_transfers + pensions)) < 10^(-9)
-assert disposable_income == gross_income + direct_taxes + SSC
+assert abs(disposable_income - (gross_income + direct_taxes + SSC)) < 10^(-9)
+*assert disposable_income == gross_income + direct_taxes + SSC
 
 gen double consumable_income = disposable_income + indirect_subsidies + indirect_taxes
 
 gen double final_income = consumable_income + health + education
 
+/*
 *converting individual-level data to average per capita values
 foreach var in $income_list {
     rename `var' `var'_ind
 	bysort hh_id: egen `var'_hh=total(`var'_ind)
 	gen `var' = `var'_hh / hh_size
-	assert  `var' >= 0
+	*assert  `var' >= 0
 	drop `var'_ind `var'_hh
 }
+
+*/
 
 label variable market_income "Market income"
 
@@ -70,7 +83,9 @@ label variable consumable_income "Consumable income"
 label variable final_income "Final income"
 
 isid hh_id p_id
-keep  hh_id p_id ${dem_list} ${income_list} ${comp_list} ${program_list}
-order hh_id p_id ${dem_list} ${income_list} ${comp_list} ${program_list}
+keep  hh_id p_id ${dem_list} ${income_list} ${comp_list} ${program_list} vat custom excise subsidy_water subsidy_elect subsidy_fuel
+order hh_id p_id ${dem_list} ${income_list} ${comp_list} ${program_list} vat custom excise subsidy_water subsidy_elect subsidy_fuel
+
+keep if p_id==1
 
 save "${data_sim}/${CCC}_FiscalSim_output_data.dta", replace

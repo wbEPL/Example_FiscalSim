@@ -19,7 +19,8 @@ recast int hh_size
 collapse (sum) disposable_income_orig disposable_income (mean) hh_size, by(hh_id)
 	*assert disposable_income >= 0
 	replace disposable_income = 0 if disposable_income < 0
-isid hh_id
+
+	isid hh_id
 
 merge 1:m hh_id using "${data_presim}/${CCC}_FiscalSim_exp_data_SY.dta", nogen //assert(match) //CHECK Not matched
 

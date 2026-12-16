@@ -1,19 +1,66 @@
+/*===========================================================================
+Project:            WestBank FiscalSim
+Author:             Madi Mangan
+Program Name:       09. indirect_taxes.do
+---------------------------------------------------------------------------
+Creation:           September 2026
+Modification Date:  September 2026
+Comments:           
+===========================================================================*/
+
 timer on ${t}
+
+
+use "${data_presim}/${CCC}_FiscalSim_exp_data_SY.dta", clear 
+
+		merge m:1 exp_type using "${data_presim}/${CCC}_FiscalSim_ind_rates.dta", nogen assert(match using) keep(match) 
+		merge m:1 sector using "${data_presim}/${CCC}_FiscalSim_VAT_ind_eff_PY.dta", nogen assert(match using) keep(match)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+************************************************************************************/
+noi dis as result " 1. Direct Effects of Custom Duties                     "
+************************************************************************************
+
+use "${data_presim}/${CCC}_FiscalSim_exp_data_SY.dta", clear 
+		merge m:1 exp_type using "${data_presim}/${CCC}_FiscalSim_ind_rates.dta", nogen assert(match using) keep(match) 
+		
+		gen custom_dir = 0
+			 	
+			replace custom_dir = custom*
+		
+
+
+
+
 
 *Calculating indirect taxes for policy year
 * merge with the survey data
-use "${data_int}/${CCC}_FiscalSim_exp_data_PY.dta", clear 
+use "${data_presim}/${CCC}_FiscalSim_exp_data_SY.dta", clear 
 *isid hh_id exp_type exp_form
-foreach var in electr {
-	merge m:1 hh_id /*exp_type exp_form*/ using "${data_int}/${CCC}_FiscalSim_`var'_subsidies_data.dta", nogen update replace assert(1 3 5)
+foreach var in electr fuel water {
+	merge m:1 hh_id exp_type /*exp_form*/ using "${data_presim}/${CCC}_FiscalSim_`var'_data.dta", nogen update replace assert(1 3 5)
 }
 
 
 merge m:1 exp_type using "${data_presim}/${CCC}_FiscalSim_ind_rates.dta", nogen assert(match using) keep(match) 
+
+merge m:1 sector using "${data_presim}/${CCC}_FiscalSim_VAT_ind_eff_PY.dta", nogen assert(match using) keep(match)
  
-foreach var in $indirect_list {
-    merge m:1 sector using "${data_presim}/${CCC}_FiscalSim_`var'_ind_eff_PY.dta", nogen assert(match using) keep(match)
-} 
+
 /*
 *replace exp_net_PY = 100
 *keep if (exp_type =="1112102" | exp_type == "1113101") & hh_id == 3
@@ -26,19 +73,18 @@ foreach var in $indirect_list {
     global var_list ${var_list} `var'_dir `var'_ind
 }
  
-replace VAT_rate_PY = exp_form * VAT_rate_PY
+		replace VAT_rate_PY = exp_form * VAT_rate_PY
+		replace custom		= custom*exp_form
 
-*global indirect_list  bread_sub VAT  
-*gen exp_net_PY_orig = exp_net_PY
 
 foreach var in $indirect_list {
-	gen exp_gross_PY = exp_net_PY * (1 - `var'_rate_PY) * (1 - `var'_ind_eff_PY)
-	gen `var' = exp_net_PY - exp_gross_PY
+	gen exp_gross_PY = exp_net_SY * (1 - `var'_rate_PY) * (1 - `var'_ind_eff_PY)
+	gen `var' = exp_net_SY - exp_gross_PY
 	 
 	* if we would like to separate the direct and indirect effect this can be done:
-	gen `var'_dir = exp_net_PY  * `var'_rate_PY
+	gen `var'_dir = exp_net_SY  * `var'_rate_SY
 	gen  `var'_ind = `var' - `var'_dir // the direct and indirect effects are rather cumulative than additive, but for simplicity we can assume the additivity
-drop exp_net_PY
+drop exp_net_SY
 rename exp_gross_PY exp_net_PY	
 }
 
@@ -47,7 +93,7 @@ rename exp_gross_PY exp_net_PY
 		merge 1:1 hh_id exp_type exp_form using "${data_presim}/${CCC}_FiscalSim_exp_data_SY.dta", nogen assert(match using) keep(match) keepusing(exp_net_SY exp_gross_SY) // MM: return to assert(match) 
 		*drop exp_net_PY
 		merge 1:1 hh_id exp_type exp_form using "${data_int}/${CCC}_FiscalSim_exp_data_PY.dta", nogen assert(match match_con) keepusing(exp_net_PY) update replace
-		// we check that gross expenditures for SY and PY are indetical for baseline with income-expenditure adjustment:
+		// we check that gross expenditures for SY and PY are indentical for baseline with income-expenditure adjustment:
 		assert abs(exp_gross_PY - exp_gross_SY * exp_net_PY / exp_net_SY) < 10 ^ (-3) if exp_net_SY !=0 & electr_sub == 0 //& water_sub == 0 & sewage_sub == 0
 		assert exp_gross_PY == exp_gross_SY if exp_net_SY == 0
 	}
@@ -67,12 +113,7 @@ foreach var in $indirect_taxes {
 	replace `var' = 0 if `var' > 0
 }
 
-/* we switch this off due to amgigous sign of subsidies
-qui ds $indirect_taxes hh_id, not
-foreach var in `r(varlist)' {
-	assert round(`var', 0.001) >= 0 // they could be marginally negative due to rounding error
-	replace `var' = 0 if `var' < 0
-}
+
 */
 *===============================================================================
 *===============================================================================
